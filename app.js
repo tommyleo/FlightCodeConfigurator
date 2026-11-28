@@ -1,10 +1,10 @@
 const axes=[["roll","ROLL"],["pitch","PITCH"],["yaw","YAW"]],terms=["P","I","D"];
-const CONFIGURATOR_VERSION="1.6.4",MINIMUM_FIRMWARE_VERSION="1.6.4";
+const CONFIGURATOR_VERSION="1.6.5",MINIMUM_FIRMWARE_VERSION="1.6.4";
 let receiverConfig={protocol:"SBUS",port:"UART1",order:"TAER1234",modes:[{fn:"ARM",channel:6,min:1950,max:2100},{fn:"BEEP",channel:5,min:1950,max:2100}]};
 let vtxConfig={protocol:"OFF",port:"UART3",table:"EU",band:"R",channel:1,power:25};
 const vtxTables={US:{A:[5865,5845,5825,5805,5785,5765,5745,5725],B:[5733,5752,5771,5790,5809,5828,5847,5866],E:[5705,5685,5665,0,5885,5905,0,0],F:[5740,5760,5780,5800,5820,5840,5860,5880],R:[5658,5695,5732,5769,5806,5843,5880,5917]},EU:{A:[5865,5845,5825,5805,5785,5765,5745,0],B:[5733,5752,5771,5790,5809,5828,5847,5866],E:[0,0,0,0,0,0,0,0],F:[5740,5760,5780,5800,5820,5840,5860,0],R:[0,0,5732,5769,5806,5843,0,0]}};
 vtxTables.HDZERO={R:[5658,5695,5732,5769,5806,5843,5880,5917],E:[5705,0,0,0,0,0,0,0],F:[5740,5760,0,5800,0,0,0,0],L:[5362,5399,5436,5473,5510,5547,5584,5621]};
-const state={port:null,reader:null,writer:null,task:null,connected:false,closing:false,buffer:"",rxBytes:new Uint8Array(0),binaryTransfer:null,heartbeat:null,helloTimer:null,motorHeartbeat:null,motorTest:false,armed:false,signal:false,telemetrySeen:false,count:0,lastUs:null,loopHz:0,maxLoopPeriodUs:0,gyroRateHz:0,gyroRates:[8000],calibrated:false,attitudeReady:false,gravityReference:[0,0,1],q:[1,0,0,0],angle:{roll:0,pitch:0,yaw:0},board:"",firmwareVersion:"",imuName:"",protocol:0,capabilities:new Set(),serialPorts:["UART1"],receiverProtocols:["SBUS"],receiverProtocolsReported:false,activeReceiverProtocol:"SBUS",activeReceiverPort:"UART1",osdAvailable:false,osdDigital:false,osdRows:16,osdDetectedMode:"PAL",osdDirty:false,blackboxState:"UNSUPPORTED",blackboxDirty:false};
+const state={port:null,reader:null,writer:null,task:null,connected:false,closing:false,buffer:"",rxBytes:new Uint8Array(0),binaryTransfer:null,heartbeat:null,helloTimer:null,motorHeartbeat:null,motorTest:false,armed:false,signal:false,telemetrySeen:false,count:0,lastUs:null,loopHz:0,maxLoopPeriodUs:0,gyroRateHz:0,gyroRates:[8000],calibrated:false,attitudeReady:false,gravityReference:[0,0,1],q:[1,0,0,0],angle:{roll:0,pitch:0,yaw:0},board:"",boardModel:"",firmwareVersion:"",imuName:"",protocol:0,capabilities:new Set(),serialPorts:["UART1"],receiverProtocols:["SBUS"],receiverProtocolsReported:false,activeReceiverProtocol:"SBUS",activeReceiverPort:"UART1",osdAvailable:false,osdDigital:false,osdRows:16,osdDetectedMode:"PAL",osdDirty:false,blackboxState:"UNSUPPORTED",blackboxDirty:false};
 const osdElements=[
   {label:"Battery voltage",sample:"▤16.80V"},
   {label:"Cell voltage",sample:"▤4.20V"},
@@ -561,7 +561,7 @@ function updateFirmwareCompatibility(){
 }
 function updateConnectionText(){
   $("#connectionText").textContent=!state.connected?"Board not connected":
-    state.board?`FlightCode connected · ${state.board}`:"FlightCode connected";
+    state.board?`FlightCode connected · ${state.boardModel}`:"FlightCode connected";
 }
 function updateBattery(voltage){
   const status=$("#batteryStatus");
@@ -1216,12 +1216,12 @@ function line(value){
   if(p[1]==="HELLO"){
     clearInterval(state.helloTimer);state.helloTimer=null;clearPidRead();
     if(!["FlightCode","FlightCodePI"].includes(p[2])){showError(`Unrecognized device: ${p[2]||"unknown"}`);return}
-    state.protocol=Number(p[3])||1;state.board=p[4]||p[2]||"UNKNOWN";state.firmwareVersion=p[5]||"";state.capabilities=new Set();osdLayout.mask&=~64;osdLayout.positions[6]=85;state.osdDirty=false;setReceiverProtocols(["SBUS"],false);updateConnectionText();updateFirmwareCompatibility();
+    state.protocol=Number(p[3])||1;state.board=p[4]||p[2]||"UNKNOWN";state.boardModel=state.board==="PICO2_W"&&p[6]==="PICO2"?"PICO2":state.board;state.firmwareVersion=p[5]||"";state.capabilities=new Set();osdLayout.mask&=~64;osdLayout.positions[6]=85;state.osdDirty=false;setReceiverProtocols(["SBUS"],false);updateConnectionText();updateFirmwareCompatibility();
     if(state.protocol<3&&p[2]==="FlightCode")state.capabilities=new Set(["PIDS","MOTOR_TEST","TELEMETRY","MOTOR_PROTOCOL","BOARD_ALIGNMENT","MOTOR_DIRECTION","MOTOR_IDLE","RATES","FEEDFORWARD","TPA","GYRO_CALIBRATION","FLIGHT_LOG","PID_SIM","DFU","TELEMETRY_EXT"]);
     if(state.protocol<3&&p[2]==="FlightCodePI")state.capabilities=new Set(["PIDS","MOTOR_TEST","TELEMETRY","MOTOR_PROTOCOL"]);
     if(state.protocol<3&&hasCapability("PIDS"))requestPids();
     updateMotorProtocolOptions();applyCapabilities();window.firmwareFlasher?.setDetectedBoard?.(state.board);
-    $("#deviceName").textContent=`FlightCode · ${state.board}`;view("setup");toast(`${state.board} detected`);
+    $("#deviceName").textContent=`FlightCode · ${state.boardModel}`;view("setup");toast(`${state.boardModel} detected`);
     if(hasCapability("FLIGHT_LOG"))send("GET_FLIGHT_LOG_INFO",false);
     if(hasCapability("BLACKBOX_SD"))send("GET_BLACKBOX_STATUS",false);if(hasCapability("BLACKBOX_CATALOG"))requestBlackboxCatalog()
     return;
@@ -1245,7 +1245,7 @@ function line(value){
     const available=p.at(-1)==="1",name=p.slice(2,-1).join(" ");
     state.imuName=name;$("#diagnosticImuName").textContent=name||"IMU —";
     if(!state.gyroRateHz)state.gyroRateHz=name.includes("MPU6000")?8000:name.includes("ICM42688")?16000:0;
-    $("#deviceName").textContent=`FlightCode · ${state.board} · ${name}`;
+    $("#deviceName").textContent=`FlightCode · ${state.boardModel} · ${name}`;
     if(!available)showError(`IMU not detected: ${name}`);
     return;
   }
@@ -1452,7 +1452,7 @@ async function disconnect(){
     if(port)await settleWithin(port.close(),700);
   }
   catch(error){log(`Port closing error: ${error.message}`,"SYS")}
-  finally{Object.assign(state,{port:null,reader:null,writer:null,task:null,buffer:"",rxBytes:new Uint8Array(0),binaryTransfer:null,heartbeat:null,helloTimer:null,motorHeartbeat:null,motorTest:false,armed:false,signal:false,telemetrySeen:false,lastUs:null,loopHz:0,maxLoopPeriodUs:0,calibrated:false,attitudeReady:false,gravityReference:[0,0,1],q:[1,0,0,0],closing:false,board:"",firmwareVersion:"",protocol:0,capabilities:new Set()});resetAttitude();buttons.connect.disabled=false;connected(false)}
+  finally{Object.assign(state,{port:null,reader:null,writer:null,task:null,buffer:"",rxBytes:new Uint8Array(0),binaryTransfer:null,heartbeat:null,helloTimer:null,motorHeartbeat:null,motorTest:false,armed:false,signal:false,telemetrySeen:false,lastUs:null,loopHz:0,maxLoopPeriodUs:0,calibrated:false,attitudeReady:false,gravityReference:[0,0,1],q:[1,0,0,0],closing:false,board:"",boardModel:"",firmwareVersion:"",protocol:0,capabilities:new Set()});resetAttitude();buttons.connect.disabled=false;connected(false)}
 }
 buttons.connect.onclick=()=>{if(state.closing)return;return state.connected?disconnect():connect()};
 buttons.read.onclick=async()=>{if(hasCapability("PIDS"))await send("GET_PIDS");if(hasCapability("RATES"))await send("GET_RATES");if(hasCapability("FEEDFORWARD"))await send("GET_FEEDFORWARD");if(hasCapability("TPA"))await send("GET_TPA");if(hasCapability("FILTERS"))await send("GET_FILTERS");if(hasCapability("RECEIVER_CONFIG"))await send("GET_RECEIVER_CONFIG");if(hasCapability("VTX_CONFIG"))await send("GET_VTX_CONFIG")};

@@ -1,6 +1,6 @@
 # FlightCode Configurator
 
-Current release: **1.6.4**.
+Current release: **1.6.5**.
 
 ## FlightCode in action! 🚀
 
