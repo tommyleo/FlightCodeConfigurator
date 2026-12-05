@@ -22,13 +22,45 @@
     }
     return faces;
   };
-  const arm=(a,b,width=.14)=>{
-    const dx=b[0]-a[0],dy=b[1]-a[1],n=Math.hypot(dx,dy),px=-dy/n*width,py=dx/n*width;
-    const base=[[a[0]+px,a[1]+py],[b[0]+px,b[1]+py],[b[0]-px,b[1]-py],[a[0]-px,a[1]-py]];
-    const capScale=.72,cpx=px*capScale,cpy=py*capScale;
-    const cap=[[a[0]+cpx,a[1]+cpy],[b[0]+cpx,b[1]+cpy],[b[0]-cpx,b[1]-cpy],[a[0]-cpx,a[1]-cpy]];
-    return [...prism(base,-.1,.045,"#10262f","#3f626e"),...prism(cap,.045,.13,"#31515d","#7395a0")];
+  const shell=(outline,crown,z0,z1,z2,[side,bevel,top,rim])=>{
+    const bottom=outline.map(([x,y])=>[x,y,z0]);
+    const shoulder=outline.map(([x,y])=>[x,y,z1]);
+    const deck=crown.map(([x,y])=>[x,y,z2]);
+    const faces=[
+      face(bottom.slice().reverse(),side,rim,.8),
+      face(deck,top,rim,.8)
+    ];
+    for(let i=0;i<outline.length;i++){
+      const j=(i+1)%outline.length;
+      faces.push(face([bottom[i],bottom[j],shoulder[j],shoulder[i]],side,side,.6));
+      faces.push(face([shoulder[i],shoulder[j],deck[j],deck[i]],bevel,bevel,.6));
+    }
+    return faces.map(surface=>({...surface,cullBack:true}));
   };
+  const arm=(x,y)=>{
+    const axis=Math.atan2(y,x);
+    const arc=(cx,cy,r,start)=>Array.from({length:9},(_,i)=>{
+      const angle=axis+start+Math.PI*i/8;
+      return [cx+r*Math.cos(angle),cy+r*Math.sin(angle)];
+    });
+    const outline=inset=>[
+      ...arc(x,y,.23-inset,-Math.PI/2),
+      ...arc(0,0,.24-inset,Math.PI/2)
+    ];
+    return shell(outline(0),outline(.055),-.12,.015,.12,
+      ["#132b36","#355762","#567d89","#85a9b3"]);
+  };
+  const roundedOutline=(outline,cut)=>outline.flatMap(([x,y],i)=>{
+    const previous=outline[(i+outline.length-1)%outline.length];
+    const next=outline[(i+1)%outline.length];
+    return Array.from({length:5},(_,step)=>{
+      const t=step/4;
+      return [
+        x+cut*((1-t)**2*(previous[0]-x)+t*t*(next[0]-x)),
+        y+cut*((1-t)**2*(previous[1]-y)+t*t*(next[1]-y))
+      ];
+    });
+  });
   const cylinder=(cx,cy,z0,z1,r,segments=14)=>{
     const ring=Array.from({length:segments},(_,i)=>[cx+Math.cos(i*Math.PI*2/segments)*r,cy+Math.sin(i*Math.PI*2/segments)*r]);
     return prism(ring,z0,z1,"#e7eef0","#ffffff");
@@ -47,13 +79,13 @@
   };
   function scene(){
     const faces=[];
-    faces.push(...arm([-1.48,-1.42],[0,0]),...arm([1.48,-1.42],[0,0]),...arm([-1.48,1.42],[0,0]),...arm([1.48,1.42],[0,0]));
-    const bodyBase=[[-.52,-.62],[.52,-.62],[.62,.46],[.38,.68],[0,.8],[-.38,.68],[-.62,.46]];
-    const bodyCrown=[[-.4,-.5],[.4,-.5],[.48,.4],[.3,.56],[0,.67],[-.3,.56],[-.48,.4]];
-    faces.push(...prism(bodyBase,-.2,.04,"#09151b","#27434d"));
-    faces.push(...prism(bodyCrown,.04,.25,"#1d3540","#52727d"));
     /* Viewed from above: M4/M2 front, M3/M1 rear (Quad X motor order). */
     const motors=[[-1.48,1.42,4],[1.48,1.42,2],[-1.48,-1.42,3],[1.48,-1.42,1]];
+    motors.forEach(([x,y])=>faces.push(...arm(x,y)));
+    const bodyBase=roundedOutline([[-.52,-.62],[.52,-.62],[.62,.46],[.38,.68],[0,.8],[-.38,.68],[-.62,.46]],.28);
+    const bodyCrown=bodyBase.map(([x,y])=>[x*.78,y*.82]);
+    faces.push(...shell(bodyBase,bodyCrown,-.2,.035,.25,
+      ["#13232d","#294853","#466773","#7d9ca7"]));
     motors.forEach(([x,y])=>{
       faces.push(...cylinder(x,y,.02,.26,.23));
       faces.push(...blade(x,y,.3,(x*y>0?.28:-.28),y<0?"#49df8b":"#ffd83d"));
@@ -68,7 +100,20 @@
       canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);
     }
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,rect.width,rect.height);
-    const rendered=model.faces.map(f=>{const p=f.points.map(v=>project(v,rect.width,rect.height,q));return {...f,p,depth:p.reduce((n,v)=>n+v.depth,0)/p.length};}).sort((a,b)=>b.depth-a.depth);
+    const rendered=[];
+    for(const surface of model.faces){
+      const p=surface.points.map(v=>project(v,rect.width,rect.height,q));
+      if(surface.cullBack){
+        const area=p.reduce((sum,point,i)=>{
+          const next=p[(i+1)%p.length];
+          return sum+point.x*next.y-next.x*point.y;
+        },0);
+        if(area<=0)continue;
+      }
+      const depth=p.reduce((sum,point)=>sum+point.depth,0)/p.length;
+      rendered.push({...surface,p,depth});
+    }
+    rendered.sort((a,b)=>b.depth-a.depth);
     rendered.forEach(f=>{ctx.beginPath();ctx.moveTo(f.p[0].x,f.p[0].y);f.p.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.closePath();ctx.fillStyle=f.fill;ctx.fill();ctx.strokeStyle=f.stroke;ctx.lineWidth=f.width;ctx.stroke();});
     ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="800 11px monospace";
     model.motors.forEach(([x,y,label])=>{const p=project([x,y,.28],rect.width,rect.height,q);ctx.fillStyle="#0a171c";ctx.fillText(label,p.x,p.y);});
